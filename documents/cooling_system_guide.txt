@@ -1,0 +1,51 @@
+
+CAR COOLING SYSTEM - MAINTENANCE GUIDE
+
+1. Engine Overheating
+
+Engine overheating can occur due to several reasons:
+- Low coolant level.
+- Coolant leakage.
+- Radiator blockage.
+- Cooling fan malfunction.
+- Thermostat malfunction.
+- Water pump problems.
+
+2. Low Coolant Level
+
+Low coolant may reduce the cooling system's ability
+to maintain the engine temperature.
+
+Possible reasons:
+- Coolant leakage.
+- Faulty radiator cap.
+- Hose damage.
+- Previous incomplete coolant filling.
+
+3. Previous Cooling System Repairs
+
+If a vehicle has previously experienced overheating,
+technicians should inspect whether the earlier issue
+has returned.
+
+Check:
+- Coolant level.
+- Coolant leakage.
+- Radiator condition.
+- Cooling fan operation.
+- Hoses and connections.
+
+4. Recommended Safety Actions
+
+If the engine temperature becomes dangerously high:
+- Stop driving when it is safe to do so.
+- Switch off the engine.
+- Allow the engine to cool.
+- Never open the radiator cap while the engine is hot.
+- Arrange inspection by a qualified technician.
+
+5. Important Note
+
+Sensor readings and maintenance history can help
+identify possible causes, but they cannot confirm
+a mechanical fault without proper inspection.
