@@ -2,18 +2,11 @@
 import json
 from pathlib import Path
 
-
-# Find the project root directory
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-# Location of our simulated sensor data
 SENSOR_FILE = PROJECT_ROOT / "data" / "car_sensor_data.json"
 
 
 def get_sensor_data():
-    """
-    Read sensor readings from the JSON file.
-    """
 
     if not SENSOR_FILE.exists():
         raise FileNotFoundError(
@@ -26,46 +19,56 @@ def get_sensor_data():
     return data
 
 
-def investigate_sensors():
-    """
-    Check sensor readings and identify possible abnormalities.
-    """
+def investigate_sensors(reported_symptom=None):
 
     data = get_sensor_data()
-
     sensors = data["sensors"]
 
     anomalies = []
 
-    # Check engine temperature
     if sensors["engine_temperature"] > 100:
-        anomalies.append(
-            "High engine temperature detected."
-        )
+        anomalies.append("High engine temperature detected.")
 
-    # Check coolant level
     if sensors["coolant_level"] < 25:
-        anomalies.append(
-            "Low coolant level detected."
-        )
+        anomalies.append("Low coolant level detected.")
 
-    # Check oil pressure
     if sensors["oil_pressure"] < 20:
-        anomalies.append(
-            "Low oil pressure detected."
-        )
+        anomalies.append("Low oil pressure detected.")
 
-    # Check battery voltage
     if sensors["battery_voltage"] < 12.0:
-        anomalies.append(
-            "Low battery voltage detected."
-        )
+        anomalies.append("Low battery voltage detected.")
+
+    # Identify symptom-related evidence
+    symptom = (reported_symptom or "").lower()
+
+    if "oil" in symptom:
+        relevant_sensors = {
+            "oil_pressure": sensors.get("oil_pressure")
+        }
+
+    elif "battery" in symptom:
+        relevant_sensors = {
+            "battery_voltage": sensors.get("battery_voltage")
+        }
+
+    elif any(word in symptom for word in [
+        "overheat", "temperature", "coolant"
+    ]):
+        relevant_sensors = {
+            "engine_temperature": sensors.get("engine_temperature"),
+            "coolant_level": sensors.get("coolant_level")
+        }
+
+    else:
+        relevant_sensors = sensors
 
     return {
         "vehicle_id": data["vehicle_id"],
         "vehicle_model": data["vehicle_model"],
         "sensor_readings": sensors,
-        "anomalies": anomalies
+        "anomalies": anomalies,
+        "reported_symptom": reported_symptom,
+        "relevant_sensor_readings": relevant_sensors
     }
 
 
@@ -79,14 +82,12 @@ if __name__ == "__main__":
     print("Vehicle Model:", result["vehicle_model"])
 
     print("\nSensor Readings:")
-
     for sensor, value in result["sensor_readings"].items():
         print(f"{sensor}: {value}")
 
     print("\nDetected Anomalies:")
+    for anomaly in result["anomalies"]:
+        print("-", anomaly)
 
-    if result["anomalies"]:
-        for anomaly in result["anomalies"]:
-            print("-", anomaly)
-    else:
-        print("No abnormalities detected.")
+    print("\nRelevant Sensor Readings:")
+    print(result["relevant_sensor_readings"])

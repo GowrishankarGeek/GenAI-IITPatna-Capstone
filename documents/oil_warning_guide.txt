@@ -1,0 +1,50 @@
+
+CAR ENGINE OIL WARNING - MAINTENANCE GUIDE
+
+1. Engine Oil Warning Light
+
+An engine oil warning light may indicate a problem
+with engine lubrication or oil pressure.
+
+Possible reasons include:
+- Low engine oil level.
+- Engine oil leakage.
+- Oil pump malfunction.
+- Blocked oil filter or oil pickup.
+- Faulty oil pressure sensor.
+- Electrical wiring or sensor connection problems.
+
+2. Important Safety Actions
+
+If a red oil pressure warning light remains ON
+while the engine is running:
+
+- Stop the vehicle safely.
+- Switch off the engine.
+- Do not continue driving.
+- Arrange inspection by a qualified technician.
+
+3. Oil Level Inspection
+
+Check the engine oil level only when it is safe
+and follow the vehicle manufacturer's instructions.
+
+If the oil level is low, use only the oil grade
+specified in the vehicle manual.
+
+4. Technician Inspection
+
+A qualified technician should inspect:
+- Engine oil level and condition.
+- Possible oil leaks.
+- Oil filter and oil pump.
+- Actual engine oil pressure.
+- Oil pressure sensor and wiring.
+
+5. Important Note
+
+A dashboard warning light cannot be diagnosed
+using simulated sensor readings alone.
+
+A qualified technician must confirm the actual
+cause before the vehicle is driven again.

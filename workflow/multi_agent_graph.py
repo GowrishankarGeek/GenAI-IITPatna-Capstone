@@ -9,16 +9,21 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from config.llm_config import get_llm
 from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import MemorySaver
 from agents.rag_agent import investigate_knowledge
 from schemas.agent_state import CarHealthState
 from agents.correlation import correlate_findings
 from agents.root_cause import analyze_root_causes
 from agents.recommendation import generate_recommendations
-from agents.supervisor import supervisor_decision
+from agents.supervisor import (
+    supervisor_decision,
+    detect_vehicle_symptom
+)
 from agents.incident_management import (
     generate_investigation_report,
     prepare_maintenance_ticket
 )
+from agents.tool_agent import run_tool_agent
 from tools.database_tools import get_vehicle_maintenance_tickets
 from tools.sensor_tools import investigate_sensors
 from tools.database_tools import get_vehicle_service_history
@@ -27,13 +32,15 @@ llm = get_llm()
 # NODE 1: Sensor Investigation Agent
 def sensor_investigation_node(state: CarHealthState):
 
-    print("\n--- Sensor Investigation Agent Running ---")
+    symptom = state.get("reported_symptom", "general")
 
-    result = investigate_sensors()
+    sensor_result = investigate_sensors(
+        reported_symptom=symptom
+    )
 
     return {
-        "vehicle_id": result["vehicle_id"],
-        "sensor_result": result
+        "vehicle_id": sensor_result["vehicle_id"],
+        "sensor_result": sensor_result
     }
 
 
@@ -68,11 +75,10 @@ def correlation_node(state: CarHealthState):
 # NODE 4: Root Cause Analysis Agent
 def root_cause_node(state: CarHealthState):
 
-    print("\n--- Root Cause Analysis Agent Running ---")
-
     result = analyze_root_causes(
         state["sensor_result"],
-        state["correlation_result"]
+        state["correlation_result"],
+        state.get("reported_symptom", "general")
     )
 
     return {
@@ -127,12 +133,15 @@ def incident_management_node(state: CarHealthState):
     }
 def supervisor_node(state: CarHealthState):
 
-    decision = supervisor_decision(
-        state["user_question"]
-    )
+    user_question = state["user_question"]
+
+    decision = supervisor_decision(user_question)
+
+    symptom = detect_vehicle_symptom(user_question)
 
     return {
-        "supervisor_decision": decision
+        "supervisor_decision": decision,
+        "reported_symptom": symptom
     }
 
 def route_after_supervisor(state: CarHealthState):
@@ -151,19 +160,55 @@ def route_after_supervisor(state: CarHealthState):
     elif decision == "ticket_lookup":
         return "ticket_lookup_only"
 
+    elif decision == "tool_agent":
+        return "tool_agent"
+
     else:
         return "general_response"
-
 def general_response_node(state: CarHealthState):
 
     print("\n--- General Response Node Running ---")
 
-    response = llm.invoke(state["user_question"])
+    history = state.get("conversation_history", [])
+
+    conversation = ""
+
+    for message in history:
+        conversation += f"\n{message['role']}: {message['content']}"
+
+    prompt = f"""
+    You are a Smart Car Maintenance Assistant.
+
+    Previous Conversation:
+    {conversation}
+
+    Current User Question:
+    {state['user_question']}
+
+    If the user asks a follow-up question, use the previous
+    conversation to understand the context.
+
+    Answer clearly and simply.
+    Do not invent sensor readings or mechanical diagnoses.
+    """
+
+    response = llm.invoke(prompt)
+
+    updated_history = history + [
+        {
+            "role": "user",
+            "content": state["user_question"]
+        },
+        {
+            "role": "assistant",
+            "content": response.content
+        }
+    ]
 
     return {
-        "final_response": response.content
+        "final_response": response.content,
+        "conversation_history": updated_history
     }
-
 def service_history_only_node(state: CarHealthState):
 
     print("\n--- Service History Agent Running ---")
@@ -189,6 +234,19 @@ def ticket_lookup_node(state: CarHealthState):
     result = get_vehicle_maintenance_tickets(state["vehicle_id"])
 
     return {"ticket_lookup_result": result}
+
+def tool_agent_node(state: CarHealthState):
+
+    print("\n--- Tool Agent Node Running ---")
+
+    user_question = state["user_question"]
+    vehicle_id = state.get("vehicle_id", "CAR001")
+
+    response = run_tool_agent(user_question, vehicle_id)
+
+    return {
+        "final_response": response
+    }
 # NODE 3: Correlation Agent
 
 
@@ -219,6 +277,8 @@ def build_graph():
     graph_builder.add_node("general_response", general_response_node)
 
     graph_builder.add_node("ticket_lookup_only", ticket_lookup_node)
+
+    graph_builder.add_node("tool_agent", tool_agent_node)
     # Nodes for individual requests
 
     graph_builder.add_node("service_history_only", service_history_only_node)
@@ -239,6 +299,7 @@ def build_graph():
             "service_history_only": "service_history_only",
             "knowledge_search_only": "knowledge_search_only",
             "ticket_lookup_only": "ticket_lookup_only",
+            "tool_agent": "tool_agent",
             "general_response": "general_response"
         }
     )
@@ -268,57 +329,54 @@ def build_graph():
 
     graph_builder.add_edge("ticket_lookup_only", END)
 
+    graph_builder.add_edge("tool_agent", END)
+
     graph_builder.add_edge("general_response", END)
 
-    return graph_builder.compile()
+    memory = MemorySaver()
+
+    return graph_builder.compile(checkpointer=memory)
 # TEST WORKFLOW
 if __name__ == "__main__":
 
     app = build_graph()
 
-    initial_state = {
-    "user_question": "Show me the maintenance ticket status",
-    "vehicle_id": "CAR001"
-}
-    result = app.invoke(initial_state)
+    config = {
+        "configurable": {
+            "thread_id": "car001_conversation"
+        }
+    }
 
-    print("\n===== MULTI-AGENT WORKFLOW RESULT =====")
+    # FIRST MESSAGE
+    print("\n===== FIRST MESSAGE =====")
 
-    print("\nSupervisor Decision:")
-    print(result.get("supervisor_decision"))
+    first_state = {
+        "user_question": "Investigate engine overheating for CAR001",
+        "vehicle_id": "CAR001"
+    }
 
-    if "sensor_result" in result:
-        print("\nSensor Findings:")
-        print(result["sensor_result"])
+    first_result = app.invoke(first_state, config=config)
 
-    if "service_result" in result:
-        print("\nPrevious Service History:")
-        print(result["service_result"])
+    print("\nFirst Response:")
+    print(first_result.get("investigation_report"))
 
-    if "correlation_result" in result:
-        print("\nCorrelation Findings:")
-        print(result["correlation_result"])
+    # SECOND MESSAGE
+    print("\n===== SECOND MESSAGE =====")
 
-    if "root_cause_result" in result:
-        print("\nPossible Root Causes:")
-        print(result["root_cause_result"])
+    second_state = {
+        "user_question": "Hello"
+    }
 
-    if "knowledge_result" in result:
-        print("\nRAG Knowledge Findings:")
-        print(result["knowledge_result"])
+    second_result = app.invoke(second_state, config=config)
 
-    if "recommendation_result" in result:
-        print("\nRecommended Actions:")
-        print(result["recommendation_result"])
+    print("\nSecond Response:")
+    print(second_result.get("final_response"))
 
-    if "investigation_report" in result:
-        print("\nInvestigation Report:")
-        print(result["investigation_report"])
+    # CHECK MEMORY
+    print("\n===== MEMORY CHECK =====")
 
-    if "maintenance_ticket" in result:
-        print("\nPrepared Maintenance Ticket:")
-        print(result["maintenance_ticket"])
+    print("Previous vehicle ID:")
+    print(second_result.get("vehicle_id"))
 
-    if "final_response" in result:
-        print("\nResponse:")
-        print(result["final_response"])
+    print("\nPrevious sensor findings:")
+    print(second_result.get("sensor_result"))

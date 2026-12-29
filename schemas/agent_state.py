@@ -10,6 +10,10 @@ class CarHealthState(TypedDict, total=False):
     supervisor_decision: str
 
     ticket_lookup_result: Dict[str, Any]
+
+    conversation_history: list
+
+    reported_symptom: str
     # Sensor investigation
     sensor_result: Dict[str, Any]
 
