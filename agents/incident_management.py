@@ -1,4 +1,3 @@
-
 from datetime import datetime
 import sys
 from pathlib import Path
@@ -22,6 +21,7 @@ def generate_investigation_report(
 
     report.append(f"Vehicle ID: {sensor_result['vehicle_id']}")
     report.append(f"Vehicle Model: {sensor_result['vehicle_model']}")
+    report.append(f"Affected System: {sensor_result.get('affected_system', 'unknown').replace('_', ' ')}")
 
     report.append(f"Report Generated: {datetime.now()}")
 
@@ -31,11 +31,29 @@ def generate_investigation_report(
     for sensor, value in sensor_result["sensor_readings"].items():
         report.append(f"{sensor}: {value}")
 
+    relevant_readings = sensor_result.get("relevant_sensor_readings", {})
+    if relevant_readings:
+        report.append("\nRELEVANT SENSOR READINGS")
+        report.append("-" * 30)
+        for sensor, value in relevant_readings.items():
+            report.append(f"{sensor}: {value}")
+    else:
+        report.append("\nRELEVANT SENSOR READINGS")
+        report.append("-" * 30)
+        report.append("No directly matching sensor is available in the demo data.")
+
     report.append("\nDETECTED ANOMALIES")
     report.append("-" * 30)
 
-    for anomaly in sensor_result["anomalies"]:
-        report.append(f"- {anomaly}")
+    relevant_anomalies = sensor_result.get(
+        "relevant_anomalies",
+        sensor_result["anomalies"]
+    )
+    if relevant_anomalies:
+        for anomaly in relevant_anomalies:
+            report.append(f"- {anomaly}")
+    else:
+        report.append("- No anomaly directly related to this affected system was detected.")
 
     report.append("\nPREVIOUS SERVICE HISTORY")
     report.append("-" * 30)
@@ -70,9 +88,25 @@ def generate_investigation_report(
 
 def prepare_maintenance_ticket(sensor_result, root_cause_result):
 
+    symptom = sensor_result.get("reported_symptom", "general")
+    issue_by_symptom = {
+        "oil_warning": "Oil warning, possible leakage or lubrication issue",
+        "battery_warning": "Battery or charging-system warning",
+        "overheating": "Engine overheating and low coolant detected",
+        "brake_warning": "Dashboard brake warning requiring inspection",
+        "tire_warning": "Tire pressure or tire-condition warning",
+        "check_engine_warning": "Check-engine warning requiring diagnostic scan",
+    }
+
+    affected_system = sensor_result.get("affected_system", "unknown")
+    if affected_system not in {"unknown", "general"}:
+        issue = f"{affected_system.replace('_', ' ').title()} issue reported"
+    else:
+        issue = issue_by_symptom.get(symptom, "Vehicle warning or fault reported")
+
     return {
         "vehicle_id": sensor_result["vehicle_id"],
-        "issue": "Engine overheating and low coolant detected",
+        "issue": issue,
         "possible_causes": [
             cause["cause"]
             for cause in root_cause_result["possible_causes"]

@@ -1,4 +1,3 @@
-
 from typing import TypedDict, List, Dict, Any, Optional
 
 
@@ -14,6 +13,7 @@ class CarHealthState(TypedDict, total=False):
     conversation_history: list
 
     reported_symptom: str
+    affected_system: str
     # Sensor investigation
     sensor_result: Dict[str, Any]
 
@@ -43,6 +43,14 @@ class CarHealthState(TypedDict, total=False):
 
     # Final response
     final_response: str
+
+    # Supervisor guidance
+    likely_causes: List[str]
+    sensor_keys: List[str]
+    suggested_checks: List[str]
+    urgency: str
+    rag_query: str
+    supervisor_reason: str
 if __name__ == "__main__":
 
     state: CarHealthState = {

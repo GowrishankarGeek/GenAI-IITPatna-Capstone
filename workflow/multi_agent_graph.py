@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 
@@ -13,10 +12,10 @@ from langgraph.checkpoint.memory import MemorySaver
 from agents.rag_agent import investigate_knowledge
 from schemas.agent_state import CarHealthState
 from agents.correlation import correlate_findings
-from agents.root_cause import analyze_root_causes
-from agents.recommendation import generate_recommendations
+from agents.root_cause import analyze_root_causes, synthesize_root_causes
+from agents.recommendation import generate_recommendations, synthesize_recommendations
 from agents.supervisor import (
-    supervisor_decision,
+    supervisor_decision_details,
     detect_vehicle_symptom
 )
 from agents.incident_management import (
@@ -33,9 +32,14 @@ llm = get_llm()
 def sensor_investigation_node(state: CarHealthState):
 
     symptom = state.get("reported_symptom", "general")
+    affected_system = state.get("affected_system", "unknown")
+    vehicle_id = state.get("vehicle_id", "CAR001")
 
     sensor_result = investigate_sensors(
-        reported_symptom=symptom
+        reported_symptom=symptom,
+        vehicle_id=vehicle_id,
+        affected_system=affected_system,
+        sensor_keys=state.get("sensor_keys", [])
     )
 
     return {
@@ -64,7 +68,8 @@ def correlation_node(state: CarHealthState):
 
     result = correlate_findings(
         state["sensor_result"],
-        state["service_result"]
+        state["service_result"],
+        state.get("affected_system", "unknown")
     )
 
     return {
@@ -75,10 +80,22 @@ def correlation_node(state: CarHealthState):
 # NODE 4: Root Cause Analysis Agent
 def root_cause_node(state: CarHealthState):
 
-    result = analyze_root_causes(
+    supervisor_guidance = {
+        "likely_causes": state.get("likely_causes", []),
+        "sensor_keys": state.get("sensor_keys", []),
+        "suggested_checks": state.get("suggested_checks", []),
+        "urgency": state.get("urgency", "medium"),
+        "affected_system": state.get("affected_system", "unknown"),
+        "reason": state.get("supervisor_reason", ""),
+    }
+
+    result = synthesize_root_causes(
         state["sensor_result"],
+        state["service_result"],
         state["correlation_result"],
-        state.get("reported_symptom", "general")
+        state["knowledge_result"],
+        supervisor_guidance,
+        state["user_question"]
     )
 
     return {
@@ -89,7 +106,27 @@ def rag_knowledge_node(state: CarHealthState):
 
     print("\n--- RAG Knowledge Agent Running ---")
 
-    question = "What can cause engine overheating and low coolant?"
+    symptom = state.get("reported_symptom", "general")
+    affected_system = state.get("affected_system", "unknown")
+    symptom_queries = {
+        "oil_warning": "oil pressure warning oil leakage lubrication causes maintenance",
+        "battery_warning": "battery warning low voltage charging system causes maintenance",
+        "overheating": "engine overheating low coolant cooling system causes maintenance",
+        "brake_warning": "brake warning brake fluid braking system causes maintenance",
+        "tire_warning": "tire pressure warning tire damage causes maintenance",
+        "check_engine_warning": "check engine warning diagnostic causes maintenance",
+    }
+
+    supervisor_query = state.get("rag_query")
+
+    if supervisor_query:
+        question = supervisor_query
+    elif symptom in symptom_queries:
+        question = symptom_queries[symptom]
+    elif affected_system not in {"unknown", "general"}:
+        question = f"{state['user_question']} vehicle {affected_system.replace('_', ' ')} diagnosis maintenance"
+    else:
+        question = state["user_question"]
 
     result = investigate_knowledge(question)
 
@@ -101,10 +138,22 @@ def recommendation_node(state: CarHealthState):
 
     print("\n--- Recommendation Agent Running ---")
 
-    result = generate_recommendations(
+    supervisor_guidance = {
+        "likely_causes": state.get("likely_causes", []),
+        "sensor_keys": state.get("sensor_keys", []),
+        "suggested_checks": state.get("suggested_checks", []),
+        "urgency": state.get("urgency", "medium"),
+        "affected_system": state.get("affected_system", "unknown"),
+    }
+
+    result = synthesize_recommendations(
+        state["user_question"],
         state["sensor_result"],
+        state["service_result"],
+        state["correlation_result"],
         state["root_cause_result"],
-        state["knowledge_result"]
+        state["knowledge_result"],
+        supervisor_guidance
     )
 
     return {
@@ -135,13 +184,18 @@ def supervisor_node(state: CarHealthState):
 
     user_question = state["user_question"]
 
-    decision = supervisor_decision(user_question)
-
-    symptom = detect_vehicle_symptom(user_question)
+    classification = supervisor_decision_details(user_question)
 
     return {
-        "supervisor_decision": decision,
-        "reported_symptom": symptom
+        "supervisor_decision": classification["action"],
+        "reported_symptom": classification["symptom"],
+        "affected_system": classification["affected_system"],
+        "likely_causes": classification["likely_causes"],
+        "sensor_keys": classification["sensor_keys"],
+        "suggested_checks": classification["suggested_checks"],
+        "urgency": classification["urgency"],
+        "rag_query": classification["rag_query"],
+        "supervisor_reason": classification["reason"]
     }
 
 def route_after_supervisor(state: CarHealthState):
@@ -310,11 +364,11 @@ def build_graph():
 
     graph_builder.add_edge("service_history", "correlation")
 
-    graph_builder.add_edge("correlation", "root_cause")
+    graph_builder.add_edge("correlation", "rag_knowledge")
 
-    graph_builder.add_edge("root_cause", "rag_knowledge")
+    graph_builder.add_edge("rag_knowledge", "root_cause")
 
-    graph_builder.add_edge("rag_knowledge", "recommendation")
+    graph_builder.add_edge("root_cause", "recommendation")
 
     graph_builder.add_edge("recommendation", "incident_management")
 
