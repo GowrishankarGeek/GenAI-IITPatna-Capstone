@@ -77,6 +77,34 @@ def generate_investigation_report(
     for recommendation in recommendation_result["recommendations"]:
         report.append(f"- {recommendation}")
 
+    hypotheses = root_cause_result.get("supervisor_hypotheses", [])
+    if hypotheses:
+        report.append("\nUNCONFIRMED SUPERVISOR HYPOTHESIS")
+        report.append("-" * 30)
+        for item in hypotheses:
+            report.append(f"- {item['hypothesis']} (unconfirmed; not a sensor finding)")
+
+    ledger = root_cause_result.get("evidence_ledger", {})
+    if ledger:
+        report.append("\nEVIDENCE LEDGER")
+        report.append("-" * 30)
+        sensor_evidence = ledger.get("sensor_evidence", [])
+        history_evidence = ledger.get("history_evidence", [])
+
+        report.append("Sensor evidence:")
+        if sensor_evidence:
+            for item in sensor_evidence:
+                report.append(f"- {item}")
+        else:
+            report.append("- No directly matching sensor evidence.")
+
+        report.append("History evidence:")
+        if history_evidence:
+            for item in history_evidence:
+                report.append(f"- {item}")
+        else:
+            report.append("- No directly matching service-history correlation.")
+
     report.append("\nIMPORTANT NOTE")
     report.append(
         "These are possible causes based on available data. "

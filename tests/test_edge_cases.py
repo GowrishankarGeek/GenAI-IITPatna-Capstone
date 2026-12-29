@@ -1,6 +1,6 @@
 from agents.supervisor import detect_vehicle_symptom
 from tools.sensor_tools import investigate_sensors
-from agents.root_cause import analyze_root_causes
+from agents.root_cause import analyze_root_causes, synthesize_root_causes
 from agents.incident_management import prepare_maintenance_ticket
 
 
@@ -71,3 +71,45 @@ def test_ac_sensor_has_no_directly_matching_reading():
     assert "compressor_pressure" not in result["relevant_sensor_readings"]
     assert "blower_motor" not in result["relevant_sensor_readings"]
     assert result["relevant_anomalies"] == []
+
+
+def test_supervisor_hypothesis_is_not_promoted_to_root_cause_finding():
+    sensor = investigate_sensors(
+        reported_symptom="general",
+        vehicle_id="CAR001",
+        affected_system="air_conditioning"
+    )
+
+    result = synthesize_root_causes(
+        sensor,
+        {"service_history": []},
+        {"correlated_findings": ["No direct relationship identified"]},
+        {"knowledge": []},
+        {"likely_causes": ["AC compressor failure"], "urgency": "medium"},
+        "I hear noise when I turn on the AC"
+    )
+
+    cause_text = " ".join(cause["cause"] for cause in result["possible_causes"])
+    assert "compressor failure" not in cause_text.lower()
+    assert result["supervisor_hypotheses"][0]["status"] == "unconfirmed"
+
+
+def test_normal_oil_reading_has_no_confirmed_low_pressure_cause():
+    sensor = investigate_sensors(
+        reported_symptom="oil_warning",
+        vehicle_id="CAR001",
+        affected_system="lubrication"
+    )
+
+    result = synthesize_root_causes(
+        sensor,
+        {"service_history": []},
+        {"correlated_findings": ["No direct relationship identified"]},
+        {"knowledge": []},
+        {"likely_causes": ["Oil pump failure"], "urgency": "medium"},
+        "Oil symbol is showing"
+    )
+
+    cause_text = " ".join(cause["cause"] for cause in result["possible_causes"])
+    assert "low engine oil pressure reading" not in cause_text.lower()
+    assert "oil pump failure" not in cause_text.lower()

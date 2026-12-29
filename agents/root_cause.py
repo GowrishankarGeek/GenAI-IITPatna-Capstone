@@ -1,8 +1,5 @@
 import sys
-import json
 from pathlib import Path
-
-from config.llm_config import get_llm
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -260,84 +257,176 @@ def synthesize_root_causes(
     supervisor_guidance,
     user_question
 ):
+    """Combine evidence without presenting supervisor hypotheses as measured findings."""
 
-    prompt = f"""
-You are a cautious car root-cause analyst.
-Combine every evidence source below. Do not claim a cause is confirmed.
-Use only available evidence; distinguish sensor facts from missing evidence.
+    possible_causes = _grounded_possible_causes(
+        sensor_result,
+        service_result,
+        correlation_result,
+        knowledge_result,
+        supervisor_guidance,
+    )
 
-User question:
-{user_question}
+    sensors = sensor_result.get("sensor_readings", {})
+    relevant = sensor_result.get("relevant_sensor_readings", {})
+    relevant_anomalies = sensor_result.get("relevant_anomalies", []) or []
 
-Supervisor hypothesis:
-{json.dumps(supervisor_guidance, ensure_ascii=False)}
+    sensor_evidence = list(relevant_anomalies)
+    for sensor_name, sensor_value in relevant.items():
+        sensor_evidence.append(f"{sensor_name}: {sensor_value}")
 
-Sensor evidence:
-{json.dumps(sensor_result, ensure_ascii=False)}
+    history_evidence = correlation_result.get("correlated_findings", [])
 
-Previous service history:
-{json.dumps(service_result, ensure_ascii=False)}
+    knowledge_evidence = []
+    for item in knowledge_result.get("knowledge", []):
+        knowledge_evidence.append({
+            "source": item.get("source", "Unknown"),
+            "content": item.get("content", ""),
+        })
 
-Correlation findings:
-{json.dumps(correlation_result, ensure_ascii=False)}
-
-Retrieved maintenance knowledge:
-{json.dumps(knowledge_result, ensure_ascii=False)}
-
-Return only valid JSON:
-{{"possible_causes":[{{"cause":"...","reason":"...","confidence":"low|medium|high","evidence":"sensor|history|knowledge|hypothesis|combination"}}],"urgency":"low|medium|high|safety_critical","evidence_summary":"...","insufficient_evidence":"..."}}
-"""
-
-    try:
-        response = get_llm().invoke(prompt)
-        content = response.content.strip()
-        if content.startswith("```"):
-            content = content.strip("`").strip()
-            if content.startswith("json"):
-                content = content[4:].strip()
-
-        result = json.loads(content)
-        if not isinstance(result.get("possible_causes"), list):
-            raise ValueError("possible_causes must be a list")
-        return {
-            "vehicle_id": sensor_result.get("vehicle_id"),
-            "reported_symptom": sensor_result.get("reported_symptom", "general"),
-            "affected_system": sensor_result.get("affected_system", "unknown"),
-            "possible_causes": result["possible_causes"],
-            "urgency": result.get("urgency", supervisor_guidance.get("urgency", "medium")),
-            "evidence_summary": result.get("evidence_summary", "Evidence was synthesized from available sources."),
-            "insufficient_evidence": result.get("insufficient_evidence", ""),
-        }
-
-    except Exception as error:
-        fallback_causes = supervisor_guidance.get("likely_causes", [])
-        possible_causes = []
-
-        for cause in fallback_causes:
-            possible_causes.append({
-                "cause": str(cause),
-                "reason": "This is a supervisor hypothesis and has not been confirmed by the available evidence.",
-                "confidence": "low",
-                "evidence": "hypothesis",
+    hypotheses = []
+    for hypothesis in supervisor_guidance.get("likely_causes", []):
+        text = str(hypothesis).strip()
+        if text:
+            hypotheses.append({
+                "hypothesis": text,
+                "status": "unconfirmed",
+                "evidence": "supervisor_llm_hypothesis",
             })
 
-        if not possible_causes:
+    # Urgency is based on measurable thresholds or the supervisor's safety assessment.
+    urgency = supervisor_guidance.get("urgency", "medium")
+    if sensors.get("engine_temperature") is not None and sensors["engine_temperature"] > 100:
+        urgency = "high"
+    if sensors.get("oil_pressure") is not None and sensors["oil_pressure"] < 20:
+        urgency = "safety_critical"
+
+    affected_system = sensor_result.get("affected_system", "unknown")
+    insufficient = ""
+    if not sensor_evidence and not history_evidence:
+        insufficient = (
+            f"No directly matching sensor anomaly or prior-service correlation was found "
+            f"for {affected_system.replace('_', ' ')}."
+        )
+
+    return {
+        "vehicle_id": sensor_result.get("vehicle_id"),
+        "reported_symptom": sensor_result.get("reported_symptom", "general"),
+        "affected_system": affected_system,
+        "possible_causes": possible_causes,
+        "supervisor_hypotheses": hypotheses,
+        "evidence_ledger": {
+            "sensor_evidence": sensor_evidence,
+            "history_evidence": history_evidence,
+            "rag_evidence": knowledge_evidence,
+            "supervisor_hypothesis_evidence": hypotheses,
+        },
+        "urgency": urgency,
+        "evidence_summary": (
+            "Possible causes below are generated only from configured sensor thresholds "
+            "and correlated service history."
+        ),
+        "insufficient_evidence": insufficient,
+        "user_question": user_question,
+    }
+
+
+def _grounded_possible_causes(sensor_result, service_result, correlation_result, knowledge_result, supervisor_guidance):
+    """Build root-cause candidates only when available evidence supports them."""
+
+    sensors = sensor_result.get("sensor_readings", {})
+    relevant = sensor_result.get("relevant_sensor_readings", {})
+    relevant_anomalies = sensor_result.get("relevant_anomalies", [])
+    if relevant_anomalies is None:
+        relevant_anomalies = []
+
+    affected_system = sensor_result.get("affected_system", "unknown")
+    symptom = sensor_result.get("reported_symptom", "general")
+    possible_causes = []
+
+    # Sensor-backed evidence only
+    if sensors.get("engine_temperature") is not None and sensors["engine_temperature"] > 100:
+        if affected_system in {"cooling", "overheating", "engine", "unknown", "general"}:
             possible_causes.append({
-                "cause": "Cause not identified",
-                "reason": "Available sensor, history, correlation, and knowledge evidence was insufficient.",
-                "confidence": "low",
-                "evidence": "combination",
+                "cause": "High engine temperature reading",
+                "reason": f"The available sensor reading is {sensors['engine_temperature']}, above the configured 100 threshold.",
+                "confidence": "high",
+                "evidence": "sensor",
             })
 
-        return {
-            "vehicle_id": sensor_result.get("vehicle_id"),
-            "reported_symptom": sensor_result.get("reported_symptom", "general"),
-            "affected_system": sensor_result.get("affected_system", "unknown"),
-            "possible_causes": possible_causes,
-            "urgency": supervisor_guidance.get("urgency", "medium"),
-            "evidence_summary": "Automated evidence synthesis was unavailable; conservative hypotheses are shown.",
-            "insufficient_evidence": str(error),
-        }
+    if sensors.get("coolant_level") is not None and sensors["coolant_level"] < 25:
+        if affected_system in {"cooling", "overheating", "engine", "unknown", "general"}:
+            possible_causes.append({
+                "cause": "Low coolant level reading",
+                "reason": f"The available sensor reading is {sensors['coolant_level']}, below the configured 25 threshold.",
+                "confidence": "high",
+                "evidence": "sensor",
+            })
+
+    if sensors.get("oil_pressure") is not None and sensors["oil_pressure"] < 20:
+        if affected_system in {"lubrication", "oil", "engine", "unknown", "general"}:
+            possible_causes.append({
+                "cause": "Low engine oil pressure reading",
+                "reason": f"The available sensor reading is {sensors['oil_pressure']}, below the configured 20 threshold.",
+                "confidence": "high",
+                "evidence": "sensor",
+            })
+
+    if sensors.get("battery_voltage") is not None and sensors["battery_voltage"] < 12.0:
+        if affected_system in {"battery_charging", "battery", "engine", "unknown", "general"}:
+            possible_causes.append({
+                "cause": "Low battery voltage reading",
+                "reason": f"The available sensor reading is {sensors['battery_voltage']}, below the configured 12.0 threshold.",
+                "confidence": "high",
+                "evidence": "sensor",
+            })
+
+    # Combine two sensor findings only when both are present
+    if (
+        sensors.get("engine_temperature") is not None
+        and sensors["engine_temperature"] > 100
+        and sensors.get("coolant_level") is not None
+        and sensors["coolant_level"] < 25
+        and affected_system in {"cooling", "overheating", "engine", "unknown", "general"}
+    ):
+        possible_causes.append({
+            "cause": "Possible cooling-system problem",
+            "reason": "High engine temperature and low coolant were detected together; this is a combination hypothesis, not a confirmed fault.",
+            "confidence": "medium",
+            "evidence": "sensor_combination",
+        })
+
+    # History-backed evidence only
+    correlation_findings = correlation_result.get("correlated_findings", [])
+    for finding in correlation_findings:
+        finding_text = str(finding)
+        if any(marker in finding_text.lower() for marker in (
+            "recurring", "previous", "related repair", "previously addressed"
+        )):
+            possible_causes.append({
+                "cause": "Possible recurring issue",
+                "reason": finding_text,
+                "confidence": "medium",
+                "evidence": "history_correlation",
+            })
+
+    if not possible_causes:
+        if relevant:
+            possible_causes.append({
+                "cause": "Cause not confirmed by available readings",
+                "reason": f"Relevant sensor values were available, but no configured anomaly rule confirmed a fault for {affected_system.replace('_', ' ')}.",
+                "confidence": "low",
+                "evidence": "sensor",
+            })
+        else:
+            possible_causes.append({
+                "cause": "Affected-system diagnosis requires additional evidence",
+                "reason": f"No directly matching sensor reading was available for {affected_system.replace('_', ' ')}. A visual or technician inspection is required.",
+                "confidence": "low",
+                "evidence": "insufficient_sensor_data",
+            })
+
+    return possible_causes
 
 
 if __name__ == "__main__":
