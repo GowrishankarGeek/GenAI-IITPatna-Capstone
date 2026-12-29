@@ -400,8 +400,19 @@ def _grounded_possible_causes(sensor_result, service_result, correlation_result,
     correlation_findings = correlation_result.get("correlated_findings", [])
     for finding in correlation_findings:
         finding_text = str(finding)
+        negative_markers = (
+            "no direct relationship",
+            "no relationship",
+            "not identified",
+        )
+        if any(marker in finding_text.lower() for marker in negative_markers):
+            continue
+
         if any(marker in finding_text.lower() for marker in (
-            "recurring", "previous", "related repair", "previously addressed"
+            "possible recurring",
+            "recurring",
+            "previously addressed",
+            "related repair",
         )):
             possible_causes.append({
                 "cause": "Possible recurring issue",

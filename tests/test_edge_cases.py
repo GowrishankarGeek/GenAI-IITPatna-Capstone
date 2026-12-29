@@ -113,3 +113,54 @@ def test_normal_oil_reading_has_no_confirmed_low_pressure_cause():
     cause_text = " ".join(cause["cause"] for cause in result["possible_causes"])
     assert "low engine oil pressure reading" not in cause_text.lower()
     assert "oil pump failure" not in cause_text.lower()
+
+
+def test_conversation_history_is_bounded_and_appends_assistant():
+    from workflow.multi_agent_graph import append_assistant_history
+
+    history = [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": str(index)}
+        for index in range(25)
+    ]
+
+    updated = append_assistant_history(
+        {"conversation_history": history},
+        "latest assistant response"
+    )
+
+    assert len(updated) == 20
+    assert updated[-1] == {
+        "role": "assistant",
+        "content": "latest assistant response"
+    }
+
+
+def test_no_relationship_correlation_is_not_a_root_cause():
+    sensor = investigate_sensors(
+        reported_symptom="oil_warning",
+        vehicle_id="CAR001",
+        affected_system="lubrication"
+    )
+
+    result = synthesize_root_causes(
+        sensor,
+        {"service_history": []},
+        {"correlated_findings": [
+            "No direct relationship identified between current sensor abnormalities and previous service records."
+        ]},
+        {"knowledge": []},
+        {"likely_causes": [], "urgency": "medium"},
+        "My dashboard oil symbol is on"
+    )
+
+    causes = " ".join(cause["cause"] for cause in result["possible_causes"])
+    assert "Possible recurring issue" not in causes
+
+
+def test_what_to_do_next_is_a_context_followup():
+    from agents.supervisor import is_context_followup
+
+    history = [{"role": "assistant", "content": "CAR HEALTH INVESTIGATION REPORT"}]
+
+    assert is_context_followup("what do I do next?", history)
+    assert not is_context_followup("my car is overheating", [])

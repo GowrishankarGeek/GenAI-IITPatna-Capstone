@@ -28,6 +28,19 @@ from tools.sensor_tools import investigate_sensors
 from tools.database_tools import get_vehicle_service_history
 
 llm = get_llm()
+
+
+def append_assistant_history(state: CarHealthState, content: str):
+    """Append an assistant turn and preserve at most 20 recent messages."""
+
+    history = list(state.get("conversation_history", []))[-20:]
+    history.append({
+        "role": "assistant",
+        "content": content
+    })
+    return history[-20:]
+
+
 # NODE 1: Sensor Investigation Agent
 def sensor_investigation_node(state: CarHealthState):
 
@@ -178,13 +191,21 @@ def incident_management_node(state: CarHealthState):
 
     return {
         "investigation_report": report,
-        "maintenance_ticket": ticket
+        "maintenance_ticket": ticket,
+        "final_response": report,
+        "conversation_history": append_assistant_history(state, report)
     }
 def supervisor_node(state: CarHealthState):
 
     user_question = state["user_question"]
 
-    classification = supervisor_decision_details(user_question)
+    history = list(state.get("conversation_history", []))[-20:]
+    history.append({
+        "role": "user",
+        "content": user_question
+    })
+
+    classification = supervisor_decision_details(user_question, history)
 
     return {
         "supervisor_decision": classification["action"],
@@ -195,7 +216,8 @@ def supervisor_node(state: CarHealthState):
         "suggested_checks": classification["suggested_checks"],
         "urgency": classification["urgency"],
         "rag_query": classification["rag_query"],
-        "supervisor_reason": classification["reason"]
+        "supervisor_reason": classification["reason"],
+        "conversation_history": history
     }
 
 def route_after_supervisor(state: CarHealthState):
@@ -223,10 +245,9 @@ def general_response_node(state: CarHealthState):
 
     print("\n--- General Response Node Running ---")
 
-    history = state.get("conversation_history", [])
+    history = list(state.get("conversation_history", []))[-20:]
 
     conversation = ""
-
     for message in history:
         conversation += f"\n{message['role']}: {message['content']}"
 
@@ -244,20 +265,14 @@ def general_response_node(state: CarHealthState):
 
     Answer clearly and simply.
     Do not invent sensor readings or mechanical diagnoses.
+    If the question asks what to do next, explain the existing report's
+    safest next steps and do not repeat a full investigation report.
+    Do not invent sensor readings or add causes not present in the context.
     """
 
     response = llm.invoke(prompt)
 
-    updated_history = history + [
-        {
-            "role": "user",
-            "content": state["user_question"]
-        },
-        {
-            "role": "assistant",
-            "content": response.content
-        }
-    ]
+    updated_history = append_assistant_history(state, response.content)
 
     return {
         "final_response": response.content,
@@ -267,7 +282,24 @@ def service_history_only_node(state: CarHealthState):
 
     print("\n--- Service History Agent Running ---")
 
-    return service_history_node(state)
+    result = service_history_node(state)
+    records = result["service_result"].get("service_history", [])
+
+    if records:
+        lines = ["Previous service history:"]
+        for record in records:
+            lines.append(
+                f"- {record['service_date']}: {record['issue']} - {record['action_taken']}"
+            )
+        response = "\n".join(lines)
+    else:
+        response = "No previous service history was found for this vehicle."
+
+    return {
+        "service_result": result["service_result"],
+        "final_response": response,
+        "conversation_history": append_assistant_history(state, response)
+    }
 
 
 def knowledge_search_only_node(state: CarHealthState):
@@ -275,19 +307,46 @@ def knowledge_search_only_node(state: CarHealthState):
     print("\n--- RAG Knowledge Agent Running ---")
 
     question = state["user_question"]
-
     result = investigate_knowledge(question)
 
+    knowledge_items = result.get("knowledge", [])
+    if knowledge_items:
+        lines = ["Relevant maintenance knowledge:"]
+        for item in knowledge_items:
+            lines.append(f"- {item['content']} (Source: {item['source']})")
+        response = "\n".join(lines)
+    else:
+        response = "No matching maintenance knowledge was found."
+
     return {
-        "knowledge_result": result
+        "knowledge_result": result,
+        "final_response": response,
+        "conversation_history": append_assistant_history(state, response)
     }
+
+
 def ticket_lookup_node(state: CarHealthState):
 
     print("\n--- Ticket Lookup Tool Running ---")
 
     result = get_vehicle_maintenance_tickets(state["vehicle_id"])
 
-    return {"ticket_lookup_result": result}
+    if result["tickets"]:
+        lines = ["Maintenance tickets:"]
+        for ticket in result["tickets"]:
+            lines.append(
+                f"- Ticket {ticket['ticket_id']}: {ticket['issue']} ({ticket['status']})"
+            )
+        response = "\n".join(lines)
+    else:
+        response = "No maintenance tickets were found for this vehicle."
+
+    return {
+        "ticket_lookup_result": result,
+        "final_response": response,
+        "conversation_history": append_assistant_history(state, response)
+    }
+
 
 def tool_agent_node(state: CarHealthState):
 
@@ -299,7 +358,8 @@ def tool_agent_node(state: CarHealthState):
     response = run_tool_agent(user_question, vehicle_id)
 
     return {
-        "final_response": response
+        "final_response": response,
+        "conversation_history": append_assistant_history(state, response)
     }
 # NODE 3: Correlation Agent
 

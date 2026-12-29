@@ -31,12 +31,16 @@ def detect_vehicle_symptom(user_question):
     return "general"
 
 
-def supervisor_decision_details(user_question):
+def supervisor_decision_details(user_question, conversation_history=None):
     """Classify routing, primary symptom, and affected vehicle system."""
 
     print("\n--- Supervisor Agent Running ---")
 
     fallback_symptom = detect_vehicle_symptom(user_question)
+
+    previous_conversation = ""
+    for message in list(conversation_history or [])[-20:]:
+        previous_conversation += f"\n{message['role']}: {message['content']}"
 
     prompt = f"""
 You are the supervisor for a car maintenance assistant.
@@ -44,6 +48,9 @@ Analyze the complete user question and return only valid JSON.
 
 User question:
 {user_question}
+
+Previous conversation:
+{previous_conversation or "No previous conversation."}
 
 Choose exactly one action:
 - full_investigation: dashboard warning, leak, noise, vibration, smoke, sensor problem, overheating, or another vehicle fault
@@ -161,7 +168,30 @@ Return this exact JSON shape:
     }
 
 
-def supervisor_decision(user_question):
+def supervisor_decision(user_question, conversation_history=None):
     """Backward-compatible wrapper for callers that need only the action."""
 
-    return supervisor_decision_details(user_question)["action"]
+    return supervisor_decision_details(user_question, conversation_history)["action"]
+
+
+def is_context_followup(user_question, conversation_history=None):
+    """Detect questions that ask about the previous diagnosis or next action."""
+
+    question = (user_question or "").lower().strip()
+    followup_phrases = (
+        "what do i do next",
+        "what should i do next",
+        "what now",
+        "next step",
+        "next steps",
+        "what does this mean",
+        "is it safe",
+        "can i drive",
+        "should i drive",
+        "explain that",
+        "what happens if",
+        "how urgent",
+    )
+
+    has_history = bool(conversation_history)
+    return has_history and any(phrase in question for phrase in followup_phrases)
