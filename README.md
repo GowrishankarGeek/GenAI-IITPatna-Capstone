@@ -2,6 +2,8 @@
 
 Smart Car Maintenance Assistant is a Streamlit-based agentic AI application for investigating vehicle warnings and symptoms. It uses LangGraph to route questions through a supervisor and specialized agents that examine simulated sensor data, vehicle service history, maintenance knowledge, root-cause evidence, and recommendations.
 
+<img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/ac772b85-2bdd-476a-9633-1cf8e7b9578f" />
+
 The project demonstrates the following course requirements:
 
 1. Understand the user's question and decide whether a tool or investigation workflow is required.
